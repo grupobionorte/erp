@@ -105,6 +105,34 @@ function limitarTexto(texto, maximo) {
   return (ultimoEspaco > maximo * 0.6 ? cortado.slice(0, ultimoEspaco) : cortado).trim();
 }
 
+function formatarCnpjCpf(valor) {
+  const d = somenteDigitos(valor);
+  if (d?.length === 14) return d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5");
+  return formatarCpf(valor);
+}
+
+// Local de retirada em linhas, como o quadro do DANFE antigo: nome,
+// documento e IE, e o endereço. Linha sem dado não entra.
+function textoDaRetirada(local) {
+  const e = local.endereco || {};
+  const cep = somenteDigitos(e.cep);
+  const endereco = [
+    [e.logradouro, e.numero].filter(Boolean).join(", "),
+    e.complemento, e.bairro,
+    [e.cidade, e.uf].filter(Boolean).join("/"),
+    cep?.length === 8 ? `CEP ${cep.replace(/(\d{2})(\d{3})(\d{3})/, "$1.$2-$3")}` : null,
+  ].map((t) => (t || "").trim()).filter(Boolean).join(" - ");
+  const documento = [
+    local.documento ? `CPF/CNPJ: ${formatarCnpjCpf(local.documento)}` : null,
+    local.ie ? `IE: ${local.ie}` : null,
+  ].filter(Boolean).join(" - ");
+  return [
+    local.nomeRazaoSocial ? `LOCAL DE RETIRADA: ${local.nomeRazaoSocial}` : "LOCAL DE RETIRADA:",
+    documento || null,
+    endereco ? `ENDEREÇO: ${endereco}` : null,
+  ].filter(Boolean).join("\n");
+}
+
 function formatarCpf(valor) {
   const d = somenteDigitos(valor);
   return d?.length === 11 ? d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") : valor;
@@ -254,6 +282,14 @@ function montarPayloadNfe({ empresa, destinatario, itens, documento, transportad
     placaComUf(documento.veiculoReboque3) ? `REBOQUE 3: ${placaComUf(documento.veiculoReboque3)}` : null,
   ].filter(Boolean).join("\n") || null;
 
+  // Local de retirada também nas informações complementares. Ele continua
+  // indo no grupo próprio (retirada, abaixo), mas o DANFE novo da Focus
+  // (dezembro/2026, gerado por outro programa) deixou de imprimir o quadro
+  // "Informações do local de retirada", que o antigo tinha. É o DANFE que a
+  // fiscalização e o carregamento olham; com o texto aqui, o local aparece
+  // em qualquer modelo de DANFE.
+  const dadosDaRetirada = localRetirada ? textoDaRetirada(localRetirada) : null;
+
   return {
     // Mesmo limite de 60 caracteres vale para a NF-e.
     natureza_operacao: limitarTexto(documento.naturezaOperacao || "Venda de mercadoria", 60),
@@ -358,6 +394,7 @@ function montarPayloadNfe({ empresa, destinatario, itens, documento, transportad
     // tag em que ela viaja.
     informacoes_adicionais_contribuinte: [
       documento.informacoesComplementares,
+      dadosDaRetirada,
       podeInformarVeiculo ? null : dadosDoTransporte,
       empresa.observacaoPadraoNfe,
     ]

@@ -1596,6 +1596,10 @@ router.post("/:id/emitir", asyncHandler(async (req, res) => {
     }
   }
 
+  // Antes das conferências: campo só com espaços conta como vazio, e o que
+  // vai para a SEFAZ sai sem espaço nas pontas (ver focusNfe.aparaTextos).
+  focusNfe.aparaTextos(payload);
+
   if (documento.tipo === "MDFe") {
     const problemas = [
       ...focusNfe.validarPayloadMdfe(payload),

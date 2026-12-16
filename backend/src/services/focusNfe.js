@@ -408,7 +408,9 @@ function montarPayloadNfe({ empresa, destinatario, itens, documento, transportad
     items: itens.map((item, indice) => ({
       numero_item: indice + 1,
       codigo_produto: item.produto.codigoInterno,
-      descricao: item.produto.descricao,
+      // Limpo pelo mesmo motivo do xProd do MDF-e: espaço no começo ou no
+      // fim do cadastro derruba o schema.
+      descricao: textoLimpo(item.produto.descricao),
       codigo_ncm: item.ncmUtilizado || item.produto.ncm,
       cfop: item.cfopUtilizado || item.produto.cfopPadrao,
       unidade_comercial: item.produto.unidade,
@@ -507,6 +509,12 @@ function blocoPessoaCte(pessoa, prefixo, empresa) {
 // a partir dos rótulos em português que aparecem no formulário.
 const CODIGO_TIPO_CTE = { "CT-e normal": 0, "Complemento de Valores": 1, "Anulação": 2, "Substituto": 3 };
 const CODIGO_TIPO_SERVICO = { "Normal": 0, "Subcontratação": 1, "Redespacho": 2, "Redespacho Intermediário": 3, "Multimodal": 4 };
+
+// Produto predominante do MDF-e (xProd, até 120 caracteres), limpo.
+function produtoDoMdfe(descricao) {
+  const limpo = textoLimpo(descricao);
+  return limpo ? limitarTexto(limpo, 120) : undefined;
+}
 
 // Tipo do documento na tela → tpDoc do grupo infOutros do CT-e. "Fiscal" é a
 // NF-e, que vai no grupo próprio (nfes).
@@ -1095,7 +1103,11 @@ function montarPayloadMdfe({
     codigo_unidade_medida_peso_bruto: documento.unidadeMedidaPeso || "01",
     peso_bruto: dec(documento.pesoBrutoCarga, 4),
     tipo_carga: documento.tipoCarga || undefined,
-    descricao_produto: documento.produtoPredominante || undefined,
+    // Sem espaço no começo, no fim ou repetido: o schema (xProd) recusa
+    // " CAVACO DE EUCALIPTO". O manifesto guarda a própria cópia do nome do
+    // produto, então corrigir o cadastro depois não limpava a que já estava
+    // nele — por isso a limpeza é feita aqui, no envio.
+    descricao_produto: produtoDoMdfe(documento.produtoPredominante),
     // NCM só é exigido na carga lotação, mas mandar sempre não atrapalha.
     codigo_ncm_produto: somenteDigitos(documento.ncmProdutoPredominante) || undefined,
 
@@ -1442,6 +1454,7 @@ module.exports = {
   faltaNoLocalRetirada,
   montarPayloadCte,
   observacaoDoXmlCte,
+  produtoDoMdfe,
   registroDoXmlEvento,
   validarPayloadCte,
   validarPayloadMdfe,

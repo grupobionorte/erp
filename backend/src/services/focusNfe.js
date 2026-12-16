@@ -1336,7 +1336,27 @@ const ENDPOINT_POR_TIPO = { NFe: "nfe", CTe: "cte", MDFe: "mdfe" };
 // assíncrona — por isso o fluxo típico é: enviar, depois consultar o status.
 // O mesmo par emitir/consultar serve para os três tipos de documento; só
 // muda o segmento da URL.
+// Tira os espaços do começo e do fim de todo texto do payload, em qualquer
+// profundidade; texto que fica vazio sai do payload. O schema da SEFAZ
+// (padrão "[!-ÿ]...[!-ÿ]") recusa espaço nas pontas, e ele chega pelos
+// cadastros: " CAVACO DE EUCALIPTO" no produto do MDF-e, "MANOEL JAIR
+// CARVALHO " no condutor, "AKAD SEGUROS S.A " na seguradora. Corrigir campo
+// a campo deixava o próximo cair; aqui vale para todos. O meio do texto
+// não muda (as quebras de linha das informações complementares ficam).
+function aparaTextos(valor) {
+  if (typeof valor === "string") {
+    const aparado = valor.trim();
+    return aparado === "" ? undefined : aparado;
+  }
+  if (Array.isArray(valor)) return valor.map(aparaTextos);
+  if (valor && typeof valor === "object" && !(valor instanceof Date)) {
+    for (const chave of Object.keys(valor)) valor[chave] = aparaTextos(valor[chave]);
+  }
+  return valor;
+}
+
 async function emitir({ tipo, ref, payload, cnpj }) {
+  aparaTextos(payload);
   const { data } = await clienteDe(tipo, cnpj).post(`/v2/${ENDPOINT_POR_TIPO[tipo]}?ref=${ref}`, payload);
   return data; // { status: "processando_autorizacao", ... }
 }
@@ -1454,6 +1474,7 @@ module.exports = {
   faltaNoLocalRetirada,
   montarPayloadCte,
   observacaoDoXmlCte,
+  aparaTextos,
   produtoDoMdfe,
   registroDoXmlEvento,
   validarPayloadCte,

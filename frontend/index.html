@@ -1193,12 +1193,13 @@ const MODULES = {
 // Versão do sistema. Fica aqui, num lugar só, e aparece na barra lateral e
 // na tela de login — assim dá para saber qual versão está no ar sem abrir o
 // código, o que importa quando alguém relata um problema já corrigido.
-const VERSAO_SISTEMA = "1.185";
+const VERSAO_SISTEMA = "1.186";
 
 // Novidades que aparecem na tela de entrada: a mais recente primeiro. Cada
 // entrega acrescenta uma linha curta, do ponto de vista de quem usa — é
 // assim que a equipe fica sabendo o que mudou.
 const NOVIDADES = [
+  { versao: "1.186", texto: "MDF-e e NF-e: espaço sobrando no nome do produto não derruba mais o envio (erro de schema no xProd)" },
   { versao: "1.185", texto: "NF-e: o local de retirada volta a aparecer no DANFE, agora nas informações complementares (o DANFE novo da Focus não tem mais o quadro dele)" },
   { versao: "1.184", texto: "CT-e com Declaração (ou outro documento sem NF-e) deixa de ser recusado por \"Nenhuma NF-e vinculada\"" },
   { versao: "1.183", texto: "CT-e: carta de correção registrada agora tem \"Imprimir carta\" (a Focus não gera o PDF dela) e o XML do evento para baixar" },

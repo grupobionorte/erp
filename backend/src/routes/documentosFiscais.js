@@ -1591,7 +1591,7 @@ router.post("/:id/emitir", asyncHandler(async (req, res) => {
         where: { id },
         data: { produtoPredominante: achado.descricao, ncmProdutoPredominante: achado.ncm },
       });
-      payload.descricao_produto = achado.descricao || undefined;
+      payload.descricao_produto = focusNfe.produtoDoMdfe(achado.descricao);
       payload.codigo_ncm_produto = achado.ncm;
     }
   }

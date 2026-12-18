@@ -2139,7 +2139,13 @@ router.delete("/:id", asyncHandler(async (req, res) => {
     try {
       const resultado = await focusNfe.cancelar({ tipo: existente.tipo, ref, justificativa: justificativa.trim(), cnpj: await cnpjDoEmitente(existente.empresaId) });
       if (resultado.status !== "cancelado") {
-        return res.status(409).json({ erro: `SEFAZ não confirmou o cancelamento (status: ${resultado.status})`, detalhe: resultado });
+        // O motivo da recusa vem em status_sefaz/mensagem_sefaz (ou em
+        // mensagem, quando a própria Focus recusa). Mandar o objeto inteiro
+        // fazia a tela mostrar "[object Object]" e esconder o motivo.
+        const motivo = [resultado.status_sefaz, resultado.mensagem_sefaz].filter(Boolean).join(" - ")
+          || resultado.mensagem || JSON.stringify(resultado);
+        console.error(`[cancelamento] ${existente.tipo} ${id}: ${JSON.stringify(resultado)}`);
+        return res.status(409).json({ erro: `A SEFAZ recusou o cancelamento (status: ${resultado.status})`, detalhe: motivo });
       }
       const atualizado = await prisma.documentoFiscal.update({
         where: { id },

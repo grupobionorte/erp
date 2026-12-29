@@ -1,5 +1,6 @@
 const axios = require("axios");
 const { diaDoCampo } = require("../lib/fuso");
+const { problemaDePercurso } = require("../lib/ufs");
 
 // Cliente HTTP para o provedor de emissão. Tudo que envolve assinatura com
 // certificado digital, comunicação SOAP com a SEFAZ e contingência fica
@@ -1325,6 +1326,16 @@ function validarPayloadMdfe(payload) {
   // O percurso lista só as UFs intermediárias.
   if ((payload.percursos || []).some((p) => p.uf_percurso === payload.uf_inicio || p.uf_percurso === payload.uf_fim)) {
     problemas.push("O percurso deve conter apenas as UFs intermediárias, sem repetir a de início e a de fim.");
+  } else if (payload.uf_inicio && payload.uf_fim) {
+    // Rejeição 663: cada estado precisa fazer divisa com o seguinte.
+    const problema = problemaDePercurso([payload.uf_inicio, ...(payload.percursos || []).map((p) => p.uf_percurso), payload.uf_fim]);
+    if (problema) {
+      const opcoes = problema.opcoes.length ? ` (${problema.opcoes.join(" ou ")})` : "";
+      problemas.push(
+        `${problema.de} e ${problema.para} não fazem divisa: falta informar por qual estado o caminhão passa entre eles${opcoes}. ` +
+        "Use \"Percurso\" no menu do manifesto."
+      );
+    }
   }
 
   return problemas;

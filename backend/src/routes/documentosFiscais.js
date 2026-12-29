@@ -5,6 +5,7 @@ const averbacaoAtm = require("../services/averbacaoAtm");
 
 const asyncHandler = require("../lib/asyncHandler");
 const fuso = require("../lib/fuso");
+const { ehUf, completarPercurso, problemaDePercurso } = require("../lib/ufs");
 const router = express.Router();
 
 // CNPJ da empresa emitente. Cada empresa tem token próprio na Focus, e é por
@@ -1142,7 +1143,10 @@ router.post("/mdfe/gerar-do-cte", asyncHandler(async (req, res) => {
       veiculoReboque3Id: reboquesDoManifesto[2],
       nomeMotorista: primeiro.nomeMotorista,
       cpfMotorista: primeiro.cpfMotorista,
-      ufPercurso: ufsTrajeto.join(","),
+      // Estados que não fazem divisa (MG → MT) precisam do estado do meio,
+      // senão rejeição 663. Com um caminho só, ele entra aqui; com mais de
+      // um, a conferência do envio pede para escolher em "Percurso".
+      ufPercurso: completarPercurso(ufsTrajeto).join(","),
       ufInicio: primeiro.ufInicio,
       ufFim: ultimo.ufFim,
 
@@ -1362,6 +1366,44 @@ router.put("/:id/ciot", asyncHandler(async (req, res) => {
   if (ciot && ciot.length !== 12) return res.status(400).json({ erro: "O CIOT tem 12 números" });
 
   const atualizado = await prisma.documentoFiscal.update({ where: { id }, data: { ciot: ciot || null } });
+  res.json(atualizado);
+}));
+
+// Estados por onde o caminhão passa entre a UF de início e a de fim do
+// MDF-e. A SEFAZ confere se cada estado faz divisa com o seguinte (rejeição
+// 663). Quando há mais de um caminho (MG → MT por GO ou por MS), só quem
+// emite sabe por onde a carga vai: o sistema não escolhe.
+router.put("/:id/percurso", asyncHandler(async (req, res) => {
+  const id = Number(req.params.id);
+  const documento = await prisma.documentoFiscal.findUnique({ where: { id } });
+  if (!documento) return res.status(404).json({ erro: "Documento não encontrado" });
+  if (documento.empresaId && documento.empresaId !== req.usuario.empresaId) {
+    return res.status(403).json({ erro: "Esse documento pertence a outra empresa" });
+  }
+  if (documento.tipo !== "MDFe") return res.status(400).json({ erro: "Percurso só existe no MDF-e" });
+  if (documento.status !== "rascunho" && documento.status !== "rejeitado") {
+    return res.status(409).json({ erro: "Só dá para alterar o percurso de MDF-e em rascunho ou rejeitado" });
+  }
+  const atuais = String(documento.ufPercurso || "").split(",").map((u) => u.trim().toUpperCase()).filter(Boolean);
+  const inicio = atuais[0] || documento.ufInicio;
+  const fim = atuais[atuais.length - 1] || documento.ufFim;
+  if (!inicio || !fim) return res.status(409).json({ erro: "O manifesto não tem UF de início e de fim" });
+
+  const meio = String(req.body.percurso || "").toUpperCase().split(/[^A-Z]+/).filter(Boolean);
+  const invalida = meio.find((uf) => !ehUf(uf));
+  if (invalida) return res.status(400).json({ erro: `"${invalida}" não é uma UF` });
+  if (meio.includes(inicio) || meio.includes(fim)) {
+    return res.status(400).json({ erro: `Informe só os estados do meio, sem ${inicio} e ${fim}` });
+  }
+  const sequencia = [inicio, ...meio, fim].filter((uf, i, l) => uf !== l[i - 1]);
+  const problema = problemaDePercurso(sequencia);
+  if (problema) {
+    return res.status(400).json({
+      erro: `${problema.de} e ${problema.para} não fazem divisa`,
+      detalhe: problema.opcoes.length ? `Entre eles o caminhão passa por ${problema.opcoes.join(" ou ")}.` : undefined,
+    });
+  }
+  const atualizado = await prisma.documentoFiscal.update({ where: { id }, data: { ufPercurso: sequencia.join(",") } });
   res.json(atualizado);
 }));
 

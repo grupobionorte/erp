@@ -276,6 +276,7 @@ model Pessoa {
   documentosComoRetirada     DocumentoFiscal[] @relation("NfeLocalRetirada")
   documentosComoExpedidor    DocumentoFiscal[] @relation("CteExpedidor")
   documentosComoRecebedor    DocumentoFiscal[] @relation("CteRecebedor")
+  documentosComoOutroTomador DocumentoFiscal[] @relation("CteOutroTomador")
 
   // CPF/CNPJ único por empresa e por papel — duas empresas do grupo podem
   // ter cada uma seu cadastro, e a mesma empresa pode ter o CNPJ como
@@ -645,6 +646,9 @@ model DocumentoFiscal {
   expedidor   Pessoa? @relation("CteExpedidor", fields: [expedidorId], references: [id])
   recebedorId Int?    @map("recebedor_id")
   recebedor   Pessoa? @relation("CteRecebedor", fields: [recebedorId], references: [id])
+  // Tomador "Outros" (toma4): só vale com definicaoTomador = "Outros".
+  outroTomadorId Int?    @map("outro_tomador_id")
+  outroTomador   Pessoa? @relation("CteOutroTomador", fields: [outroTomadorId], references: [id])
   definicaoTomador String? @map("definicao_tomador") // Remetente, Destinatário, Expedidor, Recebedor, Outros
   distanciaKm      Float?  @map("distancia_km")
   ufInicio         String? @map("uf_inicio")

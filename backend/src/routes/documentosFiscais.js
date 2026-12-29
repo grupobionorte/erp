@@ -380,6 +380,8 @@ router.get("/", asyncHandler(async (req, res) => {
     where,
     include: {
       destinatario: { select: { id: true, nomeRazaoSocial: true, documento: true } },
+      // Coluna "Tomador" do CT-e quando quem paga é o "outro tomador".
+      outroTomador: { select: { id: true, nomeRazaoSocial: true, documento: true } },
       // Só o que o menu de ações precisa: enviar ao motorista pelo WhatsApp.
       veiculo: {
         select: {
@@ -475,7 +477,7 @@ router.get("/:id", asyncHandler(async (req, res) => {
     // Documento completo: é daqui que a tela de edição se abastece, já que
     // a listagem passou a trazer só o resumo.
     include: {
-      destinatario: { include: { endereco: true } }, remetente: true, expedidor: true, recebedor: true, transportadora: true,
+      destinatario: { include: { endereco: true } }, remetente: true, expedidor: true, recebedor: true, outroTomador: true, transportadora: true,
       veiculo: { include: { motorista: true } },
       veiculoReboque: true, veiculoReboque2: true, veiculoReboque3: true,
       colaboradorResponsavel: true, itens: { include: { produto: true } },
@@ -505,10 +507,12 @@ const ehCavalo = (tipoRodado) =>
 // quem lança, e sem ela o CT-e não grava nem emite. Remetente pode ficar sem
 // cadastro (é a própria empresa); expedidor e recebedor, não: a Focus monta
 // o tomador com os dados desse bloco, e sem a pessoa não há dados.
-const PAPEIS_TOMADOR = ["Remetente", "Expedidor", "Recebedor", "Destinatário"];
-function problemaDeTomador({ definicaoTomador, expedidorId, recebedorId }) {
+// "Outros" é quem paga sem ser nenhum dos quatro (a empresa do grupo que
+// contratou o frete, por exemplo): vai com os dados próprios (toma4).
+const PAPEIS_TOMADOR = ["Remetente", "Expedidor", "Recebedor", "Destinatário", "Outros"];
+function problemaDeTomador({ definicaoTomador, expedidorId, recebedorId, outroTomadorId }) {
   if (!definicaoTomador) {
-    return "Escolha quem é o tomador do frete (remetente, expedidor, recebedor ou destinatário).";
+    return "Escolha quem é o tomador do frete (remetente, expedidor, recebedor, destinatário ou outro).";
   }
   if (!PAPEIS_TOMADOR.includes(definicaoTomador)) {
     return `Tomador do frete inválido: ${definicaoTomador}.`;
@@ -518,6 +522,9 @@ function problemaDeTomador({ definicaoTomador, expedidorId, recebedorId }) {
   }
   if (definicaoTomador === "Recebedor" && !recebedorId) {
     return "O tomador marcado é o recebedor, mas nenhum recebedor foi escolhido.";
+  }
+  if (definicaoTomador === "Outros" && !outroTomadorId) {
+    return "O tomador marcado é \"Outro tomador\", mas ninguém foi escolhido nessa linha.";
   }
   return null;
 }
@@ -628,7 +635,7 @@ router.post("/nfe/rascunho", asyncHandler(async (req, res) => {
       valorTotal,
       itens: { create: itensCalculados },
     },
-    include: { itens: { include: { produto: true } }, destinatario: true, remetente: true, expedidor: true, recebedor: true, transportadora: true, veiculo: { include: { motorista: true } }, veiculoReboque: true, colaboradorResponsavel: true },
+    include: { itens: { include: { produto: true } }, destinatario: true, remetente: true, expedidor: true, recebedor: true, outroTomador: true, transportadora: true, veiculo: { include: { motorista: true } }, veiculoReboque: true, colaboradorResponsavel: true },
   });
 
   res.status(201).json(documento);
@@ -647,7 +654,7 @@ router.post("/cte/rascunho", asyncHandler(async (req, res) => {
     nomeMotorista, cpfMotorista, produtoPredominante, valorTotalCarga,
     unidadeMedidaCarga, volumeM3Total,
     origemPercurso, destinoPercurso, distanciaKm, ufInicio, ufFim, naturezaOperacao, informacoesComplementares, valorTotal,
-    remetenteId, expedidorId, recebedorId, definicaoTomador, formaPagamento,
+    remetenteId, expedidorId, recebedorId, outroTomadorId, definicaoTomador, formaPagamento,
     cfopPrestacao, cstIcmsPrestacao, baseCalculoIcmsPrestacao, aliquotaIcmsPrestacao,
     percentualReducaoBaseIcms, valorIcmsNaoTributado, valorIcmsOutras, valorCreditoPresumidoIcms, valorFcp,
     dataEmissao, colaboradorResponsavelId, documentosTransportados, cstIbsCbsPrestacao, classificacaoTributariaIbsCbsPrestacao,
@@ -660,7 +667,7 @@ router.post("/cte/rascunho", asyncHandler(async (req, res) => {
   if (!tomadorId || !valorTotal) {
     return res.status(400).json({ erro: "tomadorId e valorTotal são obrigatórios" });
   }
-  const semTomador = problemaDeTomador({ definicaoTomador, expedidorId, recebedorId });
+  const semTomador = problemaDeTomador({ definicaoTomador, expedidorId, recebedorId, outroTomadorId });
   if (semTomador) return res.status(400).json({ erro: semTomador });
   const semReboqueCte = await problemaDeReboque(veiculoId, [veiculoReboqueId, veiculoReboque2Id, veiculoReboque3Id]);
   if (semReboqueCte) return res.status(400).json({ erro: semReboqueCte });
@@ -684,6 +691,9 @@ router.post("/cte/rascunho", asyncHandler(async (req, res) => {
       remetenteId: remetenteId || undefined,
       expedidorId: expedidorId || undefined,
       recebedorId: recebedorId || undefined,
+      // Só guarda o "outro tomador" quando é ele que paga: escolhido e
+      // depois trocado por outro papel, não fica pessoa sobrando no CT-e.
+      outroTomadorId: definicaoTomador === "Outros" ? outroTomadorId || undefined : undefined,
       definicaoTomador,
       transportadoraId: transportadoraId || undefined,
       veiculoId: veiculoId || undefined,
@@ -732,7 +742,7 @@ router.post("/cte/rascunho", asyncHandler(async (req, res) => {
         : undefined,
     },
     include: {
-      destinatario: true, remetente: true, expedidor: true, recebedor: true,
+      destinatario: true, remetente: true, expedidor: true, recebedor: true, outroTomador: true,
       transportadora: true, veiculo: { include: { motorista: true } }, veiculoReboque: true,
       documentosTransportados: { include: { notaFiscal: true } },
     },
@@ -1511,6 +1521,7 @@ router.post("/:id/emitir", asyncHandler(async (req, res) => {
       remetente: { include: { endereco: true } },
       expedidor: { include: { endereco: true } },
       recebedor: { include: { endereco: true } },
+      outroTomador: { include: { endereco: true } },
       itens: { include: { produto: true } },
       transportadora: true,
       veiculo: true,
@@ -1527,6 +1538,7 @@ router.post("/:id/emitir", asyncHandler(async (req, res) => {
           remetente: { include: { endereco: true } },
           expedidor: { include: { endereco: true } },
           recebedor: { include: { endereco: true } },
+          outroTomador: { include: { endereco: true } },
         },
       },
     },
@@ -1594,6 +1606,7 @@ router.post("/:id/emitir", asyncHandler(async (req, res) => {
           remetente: documento.remetente,
           expedidor: documento.expedidor,
           recebedor: documento.recebedor,
+          outroTomador: documento.outroTomador,
           veiculo: documento.veiculo,
           veiculoReboque: documento.veiculoReboque,
           documento,
@@ -1885,6 +1898,7 @@ router.put("/:id", asyncHandler(async (req, res) => {
       definicaoTomador: efetivo("definicaoTomador"),
       expedidorId: efetivo("expedidorId"),
       recebedorId: efetivo("recebedorId"),
+      outroTomadorId: efetivo("outroTomadorId"),
     });
     if (semTomador) return res.status(400).json({ erro: semTomador });
   }
@@ -1899,7 +1913,7 @@ router.put("/:id", asyncHandler(async (req, res) => {
     baseCalculoIcms, valorIcms, baseCalculoIcmsSt, valorIcmsSt, outrasDespesas, valorIpi,
     veiculoReboqueId, veiculoReboque2Id, veiculoReboque3Id,
     produtoPredominante, valorTotalCarga, unidadeMedidaCarga, volumeM3Total,
-    distanciaKm, ufInicio, ufFim, remetenteId, expedidorId, recebedorId, definicaoTomador,
+    distanciaKm, ufInicio, ufFim, remetenteId, expedidorId, recebedorId, outroTomadorId, definicaoTomador,
     cstIbsCbsPrestacao, classificacaoTributariaIbsCbsPrestacao,
     tipoServico, dataTransporte, horaTransporte, cteGlobalizado, tipoCte,
     cfopPrestacao, cstIcmsPrestacao, baseCalculoIcmsPrestacao, aliquotaIcmsPrestacao,
@@ -1969,6 +1983,10 @@ router.put("/:id", asyncHandler(async (req, res) => {
       remetenteId: remetenteId === null ? null : remetenteId || undefined,
       expedidorId: expedidorId === null ? null : expedidorId || undefined,
       recebedorId: recebedorId === null ? null : recebedorId || undefined,
+      // Trocar o tomador para outro papel solta o "outro tomador".
+      outroTomadorId: definicaoTomador !== undefined && definicaoTomador !== "Outros"
+        ? null
+        : outroTomadorId === null ? null : outroTomadorId || undefined,
       definicaoTomador: definicaoTomador ?? undefined,
       distanciaKm: distanciaKm ?? undefined,
       ufInicio: ufInicio ?? undefined,
@@ -2031,7 +2049,7 @@ router.put("/:id", asyncHandler(async (req, res) => {
       valorTotal,
       ...dadosItens,
     },
-    include: { itens: { include: { produto: true } }, destinatario: true, remetente: true, expedidor: true, recebedor: true, transportadora: true, veiculo: { include: { motorista: true } }, veiculoReboque: true, colaboradorResponsavel: true, documentosTransportados: { include: { notaFiscal: true } } },
+    include: { itens: { include: { produto: true } }, destinatario: true, remetente: true, expedidor: true, recebedor: true, outroTomador: true, transportadora: true, veiculo: { include: { motorista: true } }, veiculoReboque: true, colaboradorResponsavel: true, documentosTransportados: { include: { notaFiscal: true } } },
   });
 
   res.json(documento);

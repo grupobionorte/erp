@@ -120,10 +120,12 @@ function idDoPapel(c, papel) {
     destinatario: c.destinatarioId ?? id(c.destinatario),
     expedidor: c.expedidorId ?? id(c.expedidor),
     recebedor: c.recebedorId ?? id(c.recebedor),
+    outroTomador: c.outroTomadorId ?? id(c.outroTomador),
   };
   if (papel !== "tomador") return pessoas[papel] ?? null;
   return {
     Remetente: pessoas.remetente, Expedidor: pessoas.expedidor, Recebedor: pessoas.recebedor, Destinatário: pessoas.destinatario,
+    Outros: pessoas.outroTomador,
   }[c.definicaoTomador] || pessoas.destinatario || pessoas.remetente;
 }
 
@@ -154,7 +156,7 @@ router.get("/cte", asyncHandler(async (req, res) => {
         dataEmissao: { gte: inicio, lte: fim },
       },
       include: {
-        remetente: pessoa, destinatario: pessoa, expedidor: pessoa, recebedor: pessoa,
+        remetente: pessoa, destinatario: pessoa, expedidor: pessoa, recebedor: pessoa, outroTomador: pessoa,
         documentosTransportados: {
           select: { pesoBruto: true, pesoLiquido: true, quantidadeVolumes: true, valorTotalNota: true },
         },
@@ -174,6 +176,7 @@ router.get("/cte", asyncHandler(async (req, res) => {
     // Cliente do relatório é o tomador: quem contrata e paga o frete.
     const tomador = {
       Remetente: c.remetente, Expedidor: c.expedidor, Recebedor: c.recebedor, Destinatário: c.destinatario,
+      Outros: c.outroTomador,
     }[c.definicaoTomador] || c.destinatario || c.remetente;
     const cancelado = c.status === "cancelado";
     const docs = c.documentosTransportados || [];
@@ -290,7 +293,7 @@ async function ctesDoPacote(req, campoArquivo) {
     },
     select: {
       numero: true, chaveAcesso: true, xmlUrl: true, pdfUrl: true, status: true, definicaoTomador: true,
-      remetenteId: true, destinatarioId: true, expedidorId: true, recebedorId: true,
+      remetenteId: true, destinatarioId: true, expedidorId: true, recebedorId: true, outroTomadorId: true,
     },
     orderBy: { numero: "asc" },
   });

@@ -1193,12 +1193,14 @@ const MODULES = {
 // Versão do sistema. Fica aqui, num lugar só, e aparece na barra lateral e
 // na tela de login — assim dá para saber qual versão está no ar sem abrir o
 // código, o que importa quando alguém relata um problema já corrigido.
-const VERSAO_SISTEMA = "1.187";
+const VERSAO_SISTEMA = "1.189";
 
 // Novidades que aparecem na tela de entrada: a mais recente primeiro. Cada
 // entrega acrescenta uma linha curta, do ponto de vista de quem usa — é
 // assim que a equipe fica sabendo o que mudou.
 const NOVIDADES = [
+  { versao: "1.189", texto: "MDF-e entre estados que não fazem divisa (ex.: MG → MT): opção \"Percurso\" no menu para dizer por onde o caminhão passa, e aviso antes do envio em vez da rejeição 663" },
+  { versao: "1.188", texto: "Cancelamento recusado pela SEFAZ mostra o motivo por extenso, em vez de \"[object Object]\"" },
   { versao: "1.187", texto: "NF-e, CT-e e MDF-e: espaço sobrando no começo ou no fim de qualquer cadastro (motorista, produto, seguradora…) não derruba mais o envio" },
   { versao: "1.186", texto: "MDF-e e NF-e: espaço sobrando no nome do produto não derruba mais o envio (erro de schema no xProd)" },
   { versao: "1.185", texto: "NF-e: o local de retirada volta a aparecer no DANFE, agora nas informações complementares (o DANFE novo da Focus não tem mais o quadro dele)" },
@@ -1427,7 +1429,8 @@ async function apiRequest(path, options = {}) {
       // resposta sem corpo JSON
     }
     const erro = new Error(detalhe);
-    erro.detalhe = detalheProvedor;
+    // Detalhe em objeto virava "[object Object]" no alerta: vira texto.
+    erro.detalhe = detalheProvedor && typeof detalheProvedor === "object" ? JSON.stringify(detalheProvedor) : detalheProvedor;
     // Algumas rotas pedem confirmação em vez de recusar (ex.: horímetro
     // menor que o do turno anterior): a tela precisa do corpo inteiro.
     erro.status = res.status;
@@ -7693,6 +7696,25 @@ function MdfeView() {
     }
   };
 
+  // Estados do meio do caminho, quando início e fim não fazem divisa
+  // (rejeição 663). O servidor confere as divisas e diz as opções.
+  const informarPercurso = async (mdfe) => {
+    const ufs = String(mdfe.ufPercurso || "").split(",").map(u => u.trim()).filter(Boolean);
+    const inicio = ufs[0] || mdfe.ufInicio;
+    const fim = ufs[ufs.length - 1] || mdfe.ufFim;
+    const digitado = window.prompt(
+      `Estados por onde o caminhão passa entre ${inicio} e ${fim}, na ordem, separados por vírgula (ex.: GO).\nDeixe em branco se ${inicio} e ${fim} fazem divisa:`,
+      ufs.slice(1, -1).join(", ")
+    );
+    if (digitado === null) return;
+    try {
+      await apiRequest(`/documentos-fiscais/${mdfe.id}/percurso`, { method: "PUT", body: JSON.stringify({ percurso: digitado }) });
+      carregar();
+    } catch (e) {
+      alert(`Não foi possível gravar o percurso: ${e.message}${e.detalhe ? `\n\n${e.detalhe}` : ""}`);
+    }
+  };
+
   // Encerrar não é opcional: enquanto o manifesto ficar aberto, a SEFAZ
   // recusa o próximo MDF-e da mesma placa.
   const encerrar = async (mdfe) => {
@@ -7890,6 +7912,10 @@ function MdfeView() {
                           <button className="nf-dropdown-item"
                             onClick={() => { setMenuAberto(null); informarCiot(mdfe); }}>
                             <Pencil size={14} /> {mdfe.ciot ? `CIOT ${mdfe.ciot}` : "Informar CIOT"}
+                          </button>
+                          <button className="nf-dropdown-item"
+                            onClick={() => { setMenuAberto(null); informarPercurso(mdfe); }}>
+                            <Pencil size={14} /> Percurso ({String(mdfe.ufPercurso || "").split(",").filter(Boolean).join(" → ") || "—"})
                           </button>
                           <button className="nf-dropdown-item"
                             onClick={() => { setMenuAberto(null); setProdutoNcmDe(mdfe); }}>

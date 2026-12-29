@@ -577,7 +577,7 @@ function montarObservacoesCte(documento) {
   return texto ? texto.slice(0, 2000) : undefined;
 }
 
-function montarPayloadCte({ empresa, destinatario, remetente, expedidor, recebedor, veiculo, veiculoReboque, documento }) {
+function montarPayloadCte({ empresa, destinatario, remetente, expedidor, recebedor, outroTomador, veiculo, veiculoReboque, documento }) {
   // Sem padrão: tomador em branco não vira "Destinatário" sozinho. A rota
   // recusa antes (problemaDeTomador) e validarPayloadCte confere de novo.
   const codigoTomador = CODIGO_TOMADOR[documento.definicaoTomador];
@@ -585,7 +585,7 @@ function montarPayloadCte({ empresa, destinatario, remetente, expedidor, recebed
   // O indicador de IE precisa descrever QUEM é o tomador — se ficar fixo em
   // 9 (não contribuinte) enquanto o tomador é uma empresa com IE, a SEFAZ
   // rejeita por inconsistência entre o papel e o cadastro.
-  const pessoaTomador = { 0: remetente, 1: expedidor, 2: recebedor, 3: destinatario }[codigoTomador];
+  const pessoaTomador = { 0: remetente, 1: expedidor, 2: recebedor, 3: destinatario, 4: outroTomador }[codigoTomador];
   const indicadorIeTomador =
     pessoaTomador?.indicadorIe === "Contribuinte" ? 1 :
     pessoaTomador?.indicadorIe === "Contribuinte Isento" ? 2 : 9;
@@ -671,6 +671,9 @@ function montarPayloadCte({ empresa, destinatario, remetente, expedidor, recebed
     ...blocoPessoaCte(expedidor, "expedidor", empresa),
     ...blocoPessoaCte(recebedor, "recebedor", empresa),
     ...blocoPessoaCte(destinatario, "destinatario", empresa),
+    // Tomador "Outros" (toma4): os campos *_tomador só podem ir com
+    // tomador = 4; nos outros casos o tomador é um dos blocos acima.
+    ...(codigoTomador === 4 ? blocoPessoaCte(outroTomador, "tomador", empresa) : {}),
 
     valor_total: dec(documento.valorTotal),
     valor_receber: dec(documento.valorTotal),
@@ -767,8 +770,10 @@ function montarPayloadCte({ empresa, destinatario, remetente, expedidor, recebed
 function validarPayloadCte(payload) {
   const problemas = [];
 
-  if (![0, 1, 2, 3].includes(payload.tomador)) {
+  if (![0, 1, 2, 3, 4].includes(payload.tomador)) {
     problemas.push("Tomador do frete não escolhido.");
+  } else if (payload.tomador === 4 && !payload.cnpj_tomador && !payload.cpf_tomador) {
+    problemas.push("Tomador do frete marcado como \"Outro tomador\", mas sem CNPJ/CPF: confira o cadastro dele.");
   }
 
   // Rejeição 693: o grupo de documentos transportados é obrigatório, exceto
@@ -826,9 +831,13 @@ function validarPayloadCte(payload) {
     expedidor: "expedidor",
     recebedor: "recebedor",
     destinatario: "destinatário",
+    tomador: "tomador",
   };
   for (const [prefixo, rotulo] of Object.entries(PAPEIS)) {
     const temBloco = payload[`cnpj_${prefixo}`] || payload[`cpf_${prefixo}`];
+    // O tomador "Outros" não contribuinte vai sem IE (é o que o manual da
+    // Focus manda); só o contribuinte precisa dela.
+    if (prefixo === "tomador" && payload.indicador_inscricao_estadual_tomador !== 1) continue;
     // Pessoa física normalmente não tem IE — a cobrança é sobre CNPJ.
     if (temBloco && payload[`cnpj_${prefixo}`] && !payload[`inscricao_estadual_${prefixo}`]) {
       problemas.push(
@@ -916,6 +925,17 @@ function conferirProprietarios(veiculos) {
   return problemas;
 }
 
+// Quem paga o frete de um CT-e, conforme o tomador marcado.
+function pessoaDoTomador(cte) {
+  return {
+    "Remetente": cte.remetente,
+    "Expedidor": cte.expedidor,
+    "Recebedor": cte.recebedor,
+    "Destinatário": cte.destinatario,
+    "Outros": cte.outroTomador,
+  }[cte.definicaoTomador] || cte.destinatario;
+}
+
 // Quem contratou o frete em cada CT-e. A SEFAZ exige esse grupo no MDF-e
 // de prestador de serviço (rejeição 578), e a informação já existe: é o
 // tomador do conhecimento.
@@ -923,12 +943,7 @@ function contratantesDosCtes(ctes) {
   const porDocumento = new Map();
 
   for (const cte of ctes || []) {
-    const pessoa = {
-      "Remetente": cte.remetente,
-      "Expedidor": cte.expedidor,
-      "Recebedor": cte.recebedor,
-      "Destinatário": cte.destinatario,
-    }[cte.definicaoTomador] || cte.destinatario;
+    const pessoa = pessoaDoTomador(cte);
 
     const doc = somenteDigitos(pessoa?.documento);
     if (!doc || porDocumento.has(doc)) continue;
@@ -950,12 +965,7 @@ function pagamentosDosCtes(ctes, empresa) {
   const porDocumento = new Map();
 
   for (const cte of ctes || []) {
-    const pessoa = {
-      "Remetente": cte.remetente,
-      "Expedidor": cte.expedidor,
-      "Recebedor": cte.recebedor,
-      "Destinatário": cte.destinatario,
-    }[cte.definicaoTomador] || cte.destinatario;
+    const pessoa = pessoaDoTomador(cte);
 
     const doc = somenteDigitos(pessoa?.documento);
     const valor = Number(cte.valorTotal) || 0;

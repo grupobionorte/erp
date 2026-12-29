@@ -1193,12 +1193,13 @@ const MODULES = {
 // Versão do sistema. Fica aqui, num lugar só, e aparece na barra lateral e
 // na tela de login — assim dá para saber qual versão está no ar sem abrir o
 // código, o que importa quando alguém relata um problema já corrigido.
-const VERSAO_SISTEMA = "1.189";
+const VERSAO_SISTEMA = "1.190";
 
 // Novidades que aparecem na tela de entrada: a mais recente primeiro. Cada
 // entrega acrescenta uma linha curta, do ponto de vista de quem usa — é
 // assim que a equipe fica sabendo o que mudou.
 const NOVIDADES = [
+  { versao: "1.190", texto: "CT-e: linha \"Outro tomador\" em Pessoas e tomador, para quando quem paga o frete não é remetente, expedidor, recebedor nem destinatário (ex.: a nossa empresa)" },
   { versao: "1.189", texto: "MDF-e entre estados que não fazem divisa (ex.: MG → MT): opção \"Percurso\" no menu para dizer por onde o caminhão passa, e aviso antes do envio em vez da rejeição 663" },
   { versao: "1.188", texto: "Cancelamento recusado pela SEFAZ mostra o motivo por extenso, em vez de \"[object Object]\"" },
   { versao: "1.187", texto: "NF-e, CT-e e MDF-e: espaço sobrando no começo ou no fim de qualquer cadastro (motorista, produto, seguradora…) não derruba mais o envio" },
@@ -13103,6 +13104,9 @@ function CteForm({ cte, clientes, recarregarClientes, produtos, transportadoras,
   const [expedidorId, setExpedidorId] = useState(cte?.expedidorId ? String(cte.expedidorId) : "");
   const [tomadorId, setTomadorId] = useState(cte?.destinatarioId ? String(cte.destinatarioId) : "");
   const [recebedorId, setRecebedorId] = useState(cte?.recebedorId ? String(cte.recebedorId) : "");
+  // Quem paga o frete sem ser remetente, expedidor, recebedor nem
+  // destinatário (ex.: a empresa do grupo que contratou o transporte).
+  const [outroTomadorId, setOutroTomadorId] = useState(cte?.outroTomadorId ? String(cte.outroTomadorId) : "");
   // Tomador sem padrão, de propósito: o "Destinatário" marcado sozinho fazia
   // CT-e sair com o tomador errado quando ninguém conferia. Clonado e gerado
   // da NF-e também chegam sem ele (o servidor limpa); sem escolher, não grava.
@@ -13223,6 +13227,7 @@ function CteForm({ cte, clientes, recarregarClientes, produtos, transportadoras,
     if (!definicaoTomador) { setErro("Escolha quem é o tomador do frete: clique em \"Tomador\" ao lado da pessoa que paga o frete (em Pessoas e tomador)."); return; }
     if (definicaoTomador === "Expedidor" && !expedidorId) { setErro("O tomador marcado é o expedidor: escolha o expedidor."); return; }
     if (definicaoTomador === "Recebedor" && !recebedorId) { setErro("O tomador marcado é o recebedor: escolha o recebedor."); return; }
+    if (definicaoTomador === "Outros" && !outroTomadorId) { setErro("O tomador marcado é \"Outro tomador\": escolha quem paga o frete nessa linha."); return; }
     if (!valorTotal || Number(valorTotal) <= 0) { setErro("Informe o valor da prestação de serviço."); return; }
     const semReboqueCte = faltaReboqueDoCavalo(veiculos, veiculoId, [veiculoReboqueId, veiculoReboque2Id, veiculoReboque3Id]);
     if (semReboqueCte) { setErro(semReboqueCte); return; }
@@ -13234,6 +13239,7 @@ function CteForm({ cte, clientes, recarregarClientes, produtos, transportadoras,
         remetenteId: remetenteId ? Number(remetenteId) : undefined,
         expedidorId: expedidorId ? Number(expedidorId) : undefined,
         recebedorId: recebedorId ? Number(recebedorId) : undefined,
+        outroTomadorId: definicaoTomador === "Outros" && outroTomadorId ? Number(outroTomadorId) : null,
         documentosTransportados: documentosTransportados.map(d => ({
           notaFiscalId: d.notaFiscalId || undefined,
           tipo: d.tipo,
@@ -13752,13 +13758,17 @@ naturezaOperacao: naturezaOperacao || undefined,
                 { papel: "Recebedor", descricao: "opcional", valor: recebedorId, setter: setRecebedorId, vazio: "Nenhum" },
                 { papel: "Destinatário", descricao: "quem recebe", valor: tomadorId,
                   setter: (v) => { setTomadorId(v); preencherTrajeto("fim", v); }, vazio: "Selecione…", obrigatorio: true },
-              ].map(({ papel, descricao, valor, setter, vazio, obrigatorio }) => (
+                // Tomador "Outros": quem paga sem ser nenhum dos quatro acima.
+                // A linha só serve para isso — escolher a pessoa já marca.
+                { papel: "Outros", rotulo: "Outro tomador", descricao: "quem paga o frete sem ser nenhum dos acima (ex.: a nossa empresa)",
+                  valor: outroTomadorId, setter: (v) => { setOutroTomadorId(v); if (v) setDefinicaoTomador("Outros"); }, vazio: "Nenhum" },
+              ].map(({ papel, rotulo, descricao, valor, setter, vazio, obrigatorio }) => (
                 <div className="cte-papel-linha" key={papel}>
                   {/* Só o nome do papel: a explicação embaixo ("quem despacha",
                       "opcional") dobrava a altura de cada linha. Ela fica no
                       tooltip. */}
                   <span className="cte-papel-nome" title={descricao}>
-                    <b>{papel}{obrigatorio && <span className="req">*</span>}</b>
+                    <b>{rotulo || papel}{obrigatorio && <span className="req">*</span>}</b>
                   </span>
                   <div style={{ display: "flex", gap: 6 }}>
                     <select value={valor} onChange={e => setter(e.target.value)} style={{ flex: 1 }}>
@@ -13772,7 +13782,7 @@ naturezaOperacao: naturezaOperacao || undefined,
                     type="button"
                     className={`cte-btn-tomador ${definicaoTomador === papel ? "ativo" : ""}`}
                     onClick={() => setDefinicaoTomador(papel)}
-                    title={`Marcar ${papel.toLowerCase()} como tomador do frete`}
+                    title={`Marcar ${(rotulo || papel).toLowerCase()} como tomador do frete`}
                   >
                     Tomador
                   </button>
@@ -14559,7 +14569,7 @@ function CteView({ onIrParaMdfe }) {
             {ctesOrdenados.map(cte => (
               <tr key={cte.id}>
                 <td>{cte.numero ? `${cte.numero}/${cte.serie ?? "—"}` : "—"}</td>
-                <td title={cte.destinatario?.nomeRazaoSocial || ""}>{cte.destinatario?.nomeRazaoSocial || "—"}</td>
+                <td title={(cte.definicaoTomador === "Outros" ? cte.outroTomador : cte.destinatario)?.nomeRazaoSocial || ""}>{(cte.definicaoTomador === "Outros" ? cte.outroTomador : cte.destinatario)?.nomeRazaoSocial || "—"}</td>
                 {(() => {
                   const trajeto = `${cte.origemPercurso ? `${cte.origemPercurso}/${cte.ufInicio || "—"}` : "—"} → ${cte.destinoPercurso ? `${cte.destinoPercurso}/${cte.ufFim || "—"}` : "—"}`;
                   return <td title={trajeto}>{trajeto}</td>;
